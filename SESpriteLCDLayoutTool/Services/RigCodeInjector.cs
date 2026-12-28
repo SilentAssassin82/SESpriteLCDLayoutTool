@@ -29,6 +29,26 @@ namespace SESpriteLCDLayoutTool.Services
         public const string WireEnd   = "// ──▶ END RIG WIRE ◀──";
         public const string MuteTag   = "// ──▶ RIG-MUTED ◀──";
 
+        internal static string RemoveWireForEmptyRig(string sourceCode)
+        {
+            if (string.IsNullOrEmpty(sourceCode) ||
+                !sourceCode.Contains(RigStart) ||
+                !sourceCode.Contains(RigEnd) ||
+                !sourceCode.Contains("// No rig present on this layout — nothing to emit."))
+                return sourceCode;
+
+            var wireBlock = new Regex(
+                @"(?m)^[ \t]*" + Regex.Escape(WireStart) + @".*?" + Regex.Escape(WireEnd) + @"[ \t]*",
+                RegexOptions.Singleline);
+            return wireBlock.Replace(sourceCode, match =>
+            {
+                char[] masked = match.Value.ToCharArray();
+                for (int i = 0; i < masked.Length; i++)
+                    if (masked[i] != '\r' && masked[i] != '\n') masked[i] = ' ';
+                return new string(masked);
+            });
+        }
+
         public class InjectionResult
         {
             public bool Success { get; set; }
@@ -107,7 +127,10 @@ namespace SESpriteLCDLayoutTool.Services
             code = StripWireBlock(code);
             code = UnmuteBoundSpriteAdds(code);
 
-            // Generate fresh snippet; if there's no rig, we're done after the cleanup.
+            // A comment-only placeholder is generated when the layout has no rig.
+            // Do not wire calls to AddRigSprites/_rigTime unless the runtime exists.
+            if (!RigCodeGenerator.HasRigToEmit(layout)) return code;
+
             string snippet;
             try
             {

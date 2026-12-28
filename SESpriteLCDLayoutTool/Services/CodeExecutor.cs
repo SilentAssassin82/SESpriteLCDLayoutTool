@@ -1044,6 +1044,7 @@ namespace SESpriteLCDLayoutTool.Services
             internal MethodInfo InitMethod;
             internal MethodInfo FrameMethod;
             internal MethodInfo GetFreqMethod;
+            internal MethodInfo SetFreqMethod;
             internal MethodInfo SetElapsedMethod;
             internal MethodInfo SetElapsedPlayTimeMethod;
             internal MethodInfo GetEchoLogMethod;
@@ -1070,6 +1071,7 @@ namespace SESpriteLCDLayoutTool.Services
         {
             // Resolve #if/#else/#endif so all conditionally-compiled code is available
             userCode = StripPreprocessorDirectives(userCode);
+            userCode = RigCodeInjector.RemoveWireForEmptyRig(userCode);
 
             var scriptType = DetectScriptType(userCode);
 
@@ -1166,6 +1168,7 @@ namespace SESpriteLCDLayoutTool.Services
                 InitMethod = runnerType.GetMethod("AnimInit"),
                 FrameMethod = runnerType.GetMethod("RunFrame"),
                 GetFreqMethod = runnerType.GetMethod("GetUpdateFrequency"),      // null for non-PB
+                SetFreqMethod = runnerType.GetMethod("SetUpdateFrequency"),       // null for non-PB
                 SetElapsedMethod = runnerType.GetMethod("SetTimeSinceLastRun"),   // null for non-PB
                 SetElapsedPlayTimeMethod = runnerType.GetMethod("SetElapsedPlayTime"),
                 GetEchoLogMethod = runnerType.GetMethod("GetEchoLog"),
@@ -1294,6 +1297,8 @@ namespace SESpriteLCDLayoutTool.Services
                                           int tick, ScriptType scriptType, out bool hadClassWrapper,
                                           List<SnapshotRowData> capturedRows = null)
         {
+            userCode = RigCodeInjector.RemoveWireForEmptyRig(userCode);
+
             switch (scriptType)
             {
                 case ScriptType.ProgrammableBlock:
@@ -1669,6 +1674,10 @@ namespace SESpriteLCDLayoutTool.Services
             // GetUpdateFrequency — returns Runtime.UpdateFrequency as int
             sb.AppendLine("        public int GetUpdateFrequency() {");
             sb.AppendLine("            return (int)Runtime.UpdateFrequency;");
+            sb.AppendLine("        }");
+            sb.AppendLine();
+            sb.AppendLine("        public void SetUpdateFrequency(int frequency) {");
+            sb.AppendLine("            Runtime.UpdateFrequency = (UpdateFrequency)frequency;");
             sb.AppendLine("        }");
             sb.AppendLine();
 
@@ -2969,6 +2978,12 @@ namespace SESpriteLCDLayoutTool.Services
                 var m = matches[i];
                 string methodName = m.Groups[1].Value;
 
+                // The broad return-type pattern can see object initializers such as
+                // `new MySprite() {` as a method named MySprite. The match starts at
+                // `new`, so exclude it from the declaration-like match itself.
+                if (Regex.IsMatch(m.Value, @"^new\b"))
+                    continue;
+
                 // Skip generated helper methods (these start with _ or are infrastructure)
                 if (methodName.StartsWith("_") || methodName == "GetEchoLog" ||
                     methodName == "GetMethodTimings" || methodName == "RunAllData" ||
@@ -3827,6 +3842,54 @@ namespace SESpriteLCDLayoutTool.Services
         /// echo log, per-method timings) so an LLM training loop can grade
         /// scripts on more than just "did it compile?".
         /// </summary>
+        public sealed class HeadlessFrameResult
+        {
+            public int Tick { get; set; }
+            public int UpdateType { get; set; }
+            public List<SpriteEntry> Sprites { get; set; }
+            public List<string> EchoLog { get; set; }
+            public Dictionary<string, double> MethodTimings { get; set; }
+            public string Error { get; set; }
+
+            internal string ToJson()
+            {
+                var sb = new StringBuilder(256);
+                sb.Append("{\"tick\":").Append(Tick)
+                    .Append(",\"updateType\":").Append(UpdateType)
+                    .Append(",\"error\":").Append(Error == null ? "null" : "\"" + CompileDiagnostic.Escape(Error) + "\"")
+                    .Append(",\"sprites\":[");
+                if (Sprites != null)
+                {
+                    for (int i = 0; i < Sprites.Count; i++)
+                    {
+                        if (i > 0) sb.Append(',');
+                        SpriteEntry sprite = Sprites[i];
+                        bool isText = sprite.Type == SpriteEntryType.Text;
+                        sb.Append("{\"type\":\"").Append(isText ? "TEXT" : "TEXTURE")
+                            .Append("\",\"spriteName\":\"").Append(CompileDiagnostic.Escape(sprite.SpriteName ?? ""))
+                            .Append("\",\"text\":").Append(isText ? "\"" + CompileDiagnostic.Escape(sprite.Text ?? "") + "\"" : "null")
+                            .Append(",\"fontId\":").Append(isText ? "\"" + CompileDiagnostic.Escape(sprite.FontId ?? "") + "\"" : "null")
+                            .Append(",\"alignment\":").Append(isText ? "\"" + sprite.Alignment.ToString() + "\"" : "null")
+                            .Append(",\"scale\":").Append(isText ? RunResult.JsonNumber(sprite.Scale) : "null")
+                            .Append(",\"x\":").Append(RunResult.JsonNumber(sprite.X))
+                            .Append(",\"y\":").Append(RunResult.JsonNumber(sprite.Y))
+                            .Append(",\"width\":").Append(RunResult.JsonNumber(sprite.Width))
+                            .Append(",\"height\":").Append(RunResult.JsonNumber(sprite.Height))
+                            .Append(",\"rotation\":").Append(RunResult.JsonNumber(sprite.Rotation))
+                            .Append(",\"color\":{\"r\":").Append(sprite.ColorR)
+                            .Append(",\"g\":").Append(sprite.ColorG)
+                            .Append(",\"b\":").Append(sprite.ColorB)
+                            .Append(",\"a\":").Append(sprite.ColorA).Append("}}");
+                    }
+                }
+                sb.Append("],\"echoLog\":[");
+                RunResult.AppendStrings(sb, EchoLog);
+                sb.Append("],\"methodTimings\":{");
+                RunResult.AppendTimings(sb, MethodTimings);
+                return sb.Append("}}").ToString();
+            }
+        }
+
         public sealed class RunResult
         {
             public bool Success { get; set; }
@@ -3836,6 +3899,38 @@ namespace SESpriteLCDLayoutTool.Services
             public List<string> EchoLog { get; set; }
             public Dictionary<string, double> MethodTimings { get; set; }
             public List<CompileDiagnostic> Diagnostics { get; set; }
+            public int SimulatedTicks { get; set; }
+            public int ExecutedUpdateCount { get; set; }
+            public List<HeadlessFrameResult> Frames { get; set; }
+
+            internal static void AppendStrings(StringBuilder sb, List<string> values)
+            {
+                if (values == null) return;
+                for (int i = 0; i < values.Count; i++)
+                {
+                    if (i > 0) sb.Append(',');
+                    sb.Append('"').Append(CompileDiagnostic.Escape(values[i] ?? "")).Append('"');
+                }
+            }
+
+            internal static void AppendTimings(StringBuilder sb, Dictionary<string, double> values)
+            {
+                if (values == null) return;
+                bool first = true;
+                foreach (var item in values)
+                {
+                    if (!first) sb.Append(',');
+                    first = false;
+                    sb.Append('"').Append(CompileDiagnostic.Escape(item.Key ?? "")).Append("\":")
+                        .Append(item.Value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
+                }
+            }
+
+            internal static string JsonNumber(float value)
+            {
+                if (float.IsNaN(value) || float.IsInfinity(value)) return "null";
+                return value.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+            }
 
             public string ToJson()
             {
@@ -3866,7 +3961,18 @@ namespace SESpriteLCDLayoutTool.Services
                           .Append(kv.Value.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture));
                     }
                 }
-                sb.Append("},\"diagnostics\":[");
+                sb.Append("},\"simulatedTicks\":").Append(SimulatedTicks)
+                    .Append(",\"executedUpdateCount\":").Append(ExecutedUpdateCount)
+                    .Append(",\"frames\":[");
+                if (Frames != null)
+                {
+                    for (int i = 0; i < Frames.Count; i++)
+                    {
+                        if (i > 0) sb.Append(',');
+                        sb.Append(Frames[i].ToJson());
+                    }
+                }
+                sb.Append("],\"diagnostics\":[");
                 if (Diagnostics != null)
                 {
                     for (int i = 0; i < Diagnostics.Count; i++)
@@ -3935,6 +4041,122 @@ namespace SESpriteLCDLayoutTool.Services
                 MethodTimings = er.MethodTimings ?? new Dictionary<string, double>(),
                 Diagnostics = diags
             };
+        }
+
+        /// <summary>
+        /// Compile and execute a PB script over a deterministic number of simulated Update1 ticks.
+        /// The runner is compiled and initialized once; Main is dispatched according to the
+        /// script's UpdateFrequency flags, and each dispatched frame is returned.
+        /// </summary>
+        public static RunResult RunHeadless(string userCode, int simulatedTicks)
+        {
+            if (string.IsNullOrWhiteSpace(userCode))
+                return new RunResult { Success = false, Error = "No code provided.", EchoLog = new List<string>(), MethodTimings = new Dictionary<string, double>(), Diagnostics = new List<CompileDiagnostic>(), Frames = new List<HeadlessFrameResult>() };
+            if (simulatedTicks < 1 || simulatedTicks > MaxHeadlessUpdateCount)
+                return new RunResult { Success = false, Error = "simulatedTicks must be between 1 and " + MaxHeadlessUpdateCount + ".", EchoLog = new List<string>(), MethodTimings = new Dictionary<string, double>(), Diagnostics = new List<CompileDiagnostic>(), Frames = new List<HeadlessFrameResult>() };
+
+            userCode = StripPreprocessorDirectives(userCode);
+            ScriptType scriptType = DetectScriptType(userCode);
+            var result = new RunResult
+            {
+                Success = true,
+                ScriptType = scriptType.ToString(),
+                EchoLog = new List<string>(),
+                MethodTimings = new Dictionary<string, double>(),
+                Diagnostics = new List<CompileDiagnostic>(),
+                SimulatedTicks = simulatedTicks,
+                Frames = new List<HeadlessFrameResult>()
+            };
+
+            if (scriptType != Services.ScriptType.ProgrammableBlock)
+            {
+                result.Success = false;
+                result.Error = "Deterministic multi-update execution is currently supported only for Programmable Block scripts.";
+                return result;
+            }
+
+            AnimationContext ctx = null;
+            try
+            {
+                ctx = CompileForAnimation(userCode);
+                InitAnimation(ctx);
+                int lastRunTick = 0;
+
+                for (int tick = 1; tick <= simulatedTicks; tick++)
+                {
+                    int frequency = GetUpdateFrequency(ctx);
+                    int updateType = 0;
+                    if ((frequency & 1) != 0) updateType |= 16;
+                    if ((frequency & 2) != 0 && tick % 10 == 0) updateType |= 32;
+                    if ((frequency & 4) != 0 && tick % 100 == 0) updateType |= 64;
+                    bool once = (frequency & 8) != 0;
+                    if (once)
+                    {
+                        updateType |= 128;
+                        SetUpdateFrequency(ctx, frequency & ~8);
+                    }
+
+                    if (updateType == 0) continue;
+
+                    double elapsedSeconds = (tick - lastRunTick) / 60.0;
+                    ExecutionResult frame = RunAnimationFrame(ctx, updateType, tick, elapsedSeconds);
+                    lastRunTick = tick;
+
+                    var frameResult = new HeadlessFrameResult
+                    {
+                        Tick = tick,
+                        UpdateType = updateType,
+                        Sprites = frame.Sprites ?? new List<SpriteEntry>(),
+                        EchoLog = frame.OutputLines ?? new List<string>(),
+                        MethodTimings = frame.MethodTimings ?? new Dictionary<string, double>(),
+                        Error = frame.Error
+                    };
+                    result.Frames.Add(frameResult);
+                    result.ExecutedUpdateCount++;
+                    result.SpriteCount += frameResult.Sprites.Count;
+                    result.EchoLog.AddRange(frameResult.EchoLog);
+                    foreach (var timing in frameResult.MethodTimings)
+                    {
+                        double total;
+                        result.MethodTimings.TryGetValue(timing.Key, out total);
+                        result.MethodTimings[timing.Key] = total + timing.Value;
+                    }
+
+                    if (!frame.Success)
+                    {
+                        result.Success = false;
+                        result.Error = frame.Error;
+                        break;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                result.Success = false;
+                result.Error = ex.Message;
+                string message = ex.Message ?? "";
+                int diagnosticIndex = message.IndexOf("\n\n[Diagnostic:", StringComparison.Ordinal);
+                if (diagnosticIndex >= 0) message = message.Substring(0, diagnosticIndex);
+                if (message.StartsWith("Compilation errors:\n"))
+                    message = message.Substring("Compilation errors:\n".Length);
+                result.Diagnostics = ParseDiagnostics(message);
+            }
+            finally
+            {
+                ctx?.Dispose();
+            }
+
+            return result;
+        }
+
+        /// <summary>Maximum simulated Update1 ticks accepted by headless multi-update execution.</summary>
+        public const int MaxHeadlessUpdateCount = 10000;
+
+        private static void SetUpdateFrequency(AnimationContext ctx, int frequency)
+        {
+            if (ctx?.SetFreqMethod == null)
+                throw new InvalidOperationException("The PB runner does not expose an update-frequency setter.");
+            ctx.SetFreqMethod.Invoke(ctx.Runner, new object[] { frequency });
         }
 
         /// <summary>Returns the embedded SE API stub source so an LLM has

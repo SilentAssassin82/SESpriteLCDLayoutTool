@@ -1236,6 +1236,7 @@ namespace Sandbox.ModAPI
     public interface IMyUtilities
     {
         void ShowMissionScreen(string screenTitle, string currentObjectivePrefix, string currentObjective, string description);
+        void ShowNotification(string text, int disappearTimeMs = 2000, string font = ""White"");
     }
 
     // ── Stubs ─────────────────────────────────────────────────────────────
@@ -1276,6 +1277,7 @@ namespace Sandbox.ModAPI
     public class StubUtilities : IMyUtilities
     {
         public void ShowMissionScreen(string screenTitle, string currentObjectivePrefix, string currentObjective, string description) { }
+        public void ShowNotification(string text, int disappearTimeMs = 2000, string font = ""White"") { }
     }
 }
 

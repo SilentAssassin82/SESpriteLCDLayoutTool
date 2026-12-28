@@ -26,6 +26,12 @@ namespace SESpriteLCDLayoutTool.Services
     {
         private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
+        internal static bool HasRigToEmit(LcdLayout layout)
+        {
+            var rig = layout == null ? null : PickRig(layout);
+            return rig != null && rig.Bones != null && rig.Bones.Count > 0;
+        }
+
         /// <summary>
         /// Generates a complete runtime rig+animation snippet for the first enabled
         /// rig on the layout. Returns a comment-only stub if there is no rig.

@@ -21,7 +21,7 @@ namespace SESpriteLCDLayoutTool
             // Output (failure):  {"success":false,"errors":"(3,1): error CS0246: ...","diagnostics":[{"line":3,"column":1,"severity":"error","code":"CS0246","message":"..."}],"scriptType":"ProgrammableBlock"}
             //
             // Other headless modes:
-            //   --run                 <path>                                   Compile + execute; emits sprite count, echo log, timings.
+            //   --run                 <path> [simulatedUpdateTicks]            Compile + execute; optional deterministic PB update simulation.
             //   --dump-stubs                                                   Emit the SE API stub source so the LLM has ground truth.
             //   --version                                                      Emit {"version":"...","stubHash":"..."} so MCP can detect drift.
             //
@@ -153,7 +153,32 @@ namespace SESpriteLCDLayoutTool
                     string code = File.ReadAllText(filePath, Encoding.UTF8);
                     if (args[0] == "--run")
                     {
-                        CodeExecutor.RunResult run = CodeExecutor.RunHeadless(code);
+                        CodeExecutor.RunResult run;
+                        if (args.Length > 2)
+                        {
+                            int simulatedTicks;
+                            if (args.Length > 3 || !int.TryParse(args[2], out simulatedTicks)
+                                || simulatedTicks < 1 || simulatedTicks > CodeExecutor.MaxHeadlessUpdateCount)
+                            {
+                                run = new CodeExecutor.RunResult
+                                {
+                                    Success = false,
+                                    Error = "Usage: --run <script.cs> [simulatedUpdateTicks], where simulatedUpdateTicks is 1.." + CodeExecutor.MaxHeadlessUpdateCount,
+                                    EchoLog = new System.Collections.Generic.List<string>(),
+                                    MethodTimings = new System.Collections.Generic.Dictionary<string, double>(),
+                                    Diagnostics = new System.Collections.Generic.List<CodeExecutor.CompileDiagnostic>(),
+                                    Frames = new System.Collections.Generic.List<CodeExecutor.HeadlessFrameResult>()
+                                };
+                            }
+                            else
+                            {
+                                run = CodeExecutor.RunHeadless(code, simulatedTicks);
+                            }
+                        }
+                        else
+                        {
+                            run = CodeExecutor.RunHeadless(code);
+                        }
                         Console.WriteLine(run.ToJson());
                     }
                     else

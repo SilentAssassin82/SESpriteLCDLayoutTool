@@ -288,8 +288,8 @@ namespace SESpriteLCDLayoutTool.Services
             ["IMyMultiplayer"] = new[] { "IsServer" },
             ["Entities"]    = new[] { "GetEntities()" },
             ["IMyEntities"] = new[] { "GetEntities()" },
-            ["Utilities"]    = new[] { "ShowMissionScreen()" },
-            ["IMyUtilities"] = new[] { "ShowMissionScreen()" },
+            ["Utilities"]    = new[] { "ShowMissionScreen()", "ShowNotification()" },
+            ["IMyUtilities"] = new[] { "ShowMissionScreen()", "ShowNotification()" },
 
             // ── StringBuilder (very common in PB scripts) ───────────────────
             ["StringBuilder"] = new[]

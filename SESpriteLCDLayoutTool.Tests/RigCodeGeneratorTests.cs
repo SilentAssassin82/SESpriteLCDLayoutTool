@@ -41,6 +41,36 @@ namespace SESpriteLCDLayoutTool.Tests
         }
 
         [TestMethod]
+        public void Inject_Without_Rig_DoesNotLeaveDanglingWireCalls()
+        {
+            const string source = @"public class P
+{
+    // ──▶ RIG ◀──
+    // No rig present on this layout — nothing to emit.
+    // ──▶ END RIG ◀──
+
+    public void Draw(IMyTextSurface surface)
+    {
+        using (var frame = surface.DrawFrame())
+        {
+            // ──▶ RIG WIRE ◀──
+            AddRigSprites(frame, _rigTime);
+            // ──▶ END RIG WIRE ◀──
+            frame.Add(new MySprite());
+        }
+    }
+}";
+
+            var result = RigCodeInjector.Inject(source, new LcdLayout());
+
+            Assert.IsTrue(result.Success, result.Error);
+            Assert.IsFalse(result.Code.Contains("AddRigSprites("));
+            Assert.IsFalse(result.Code.Contains("_rigTime"));
+            Assert.IsFalse(result.Code.Contains(RigCodeInjector.RigStart));
+            Assert.IsFalse(result.Code.Contains(RigCodeInjector.WireStart));
+        }
+
+        [TestMethod]
         public void Generate_With_Rig_Emits_Required_Sections()
         {
             var layout = MakeLayoutWithRig();
