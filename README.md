@@ -4,6 +4,7 @@ A powerful **WYSIWYG visual editor** for designing custom LCD sprite layouts in 
 
 Design your screens with drag & drop, preview real in-game textures, animate layouts with visual keyframe editing, debug performance, then export clean C# code for **Programmable Blocks**, **mods**, **Torch/SE plugins**, or **Pulsar client-side plugins**.
 
+![Version](https://img.shields.io/badge/version-4.6.0.0-blue)
 ![.NET Framework 4.8](https://img.shields.io/badge/.NET%20Framework-4.8-blue)
 ![C#](https://img.shields.io/badge/C%23-7.3-brightgreen)
 ![License](https://img.shields.io/badge/license-MIT-green)
@@ -63,7 +64,21 @@ Design your screens with drag & drop, preview real in-game textures, animate lay
 - **Sprite capture pipeline** — `SpriteCollector` intercepts `DrawFrame().Add()` calls for accurate canvas rendering
 - **Automatic entry-point detection** with custom call support
 - **Constructor support** for PB field initialization
+- **Mod/session component script fixes** — known issues affecting Mod-type script compilation and animation execution have been resolved, including stale empty-rig wiring and `MySprite` object-initializer handling
 - **5-second timeout** prevents infinite loops
+
+### 🔌 Optional MCP Integration (Coming Soon)
+
+The local MCP server is a separate companion project, created after this application. It is being prepared for a future public release and is **not required** to install or use the editor, compiler, or animation tools described above. The app remains fully usable on its own.
+
+When released, the MCP server will let compatible LLM clients use this app's compiler and headless runtime as tools. Its current feature set includes:
+- Compile standalone Space Engineers scripts and return structured compiler diagnostics
+- Run scripts headlessly, including deterministic PB update simulation with per-frame sprite output
+- Retrieve the SE API stubs used by the compiler
+- Inspect existing `.seld` layouts, validate and preview rigs, and generate or inject rig/animation code
+- Run layout-backed inject, compile, and execution pipelines
+
+The MCP server launches the application as a companion for these operations; it does not replace the editor or add a runtime dependency for normal app use. Setup and release details will be published with the MCP project when it is ready.
 
 ### 🎬 Animation System
 - **Visual Keyframe Editor** — interactive timeline with draggable keyframe diamonds, per-keyframe easing (Linear, SineInOut, Bounce, Elastic, etc.)
@@ -171,6 +186,7 @@ Design your screens with drag & drop, preview real in-game textures, animate lay
 - **Windows** + **.NET Framework 4.8**
 - **Space Engineers** (recommended for full texture previews)
 - **Visual Studio 2019+ or Build Tools** (optional — for built-in compiler only)
+- The separate MCP server is optional and is not needed to use this application
 
 ### Running the Tool
 1. Download and extract a release zip
@@ -308,21 +324,9 @@ MIT License
 
 **For complete version history**, see [CHANGELOG.md](CHANGELOG.md).
 
-**Latest Release:** v3.10.1 (2026-04-29) — Plugin playback speed fixes, deterministic GIF capture timing, animated GIF export
+**Current app version:** v4.6.0.0 — includes fixes for known Mod/session component script issues. The optional MCP companion is a separate project and is not yet publicly released.
 
 ---
 
 Made for the Space Engineers community ❤️  
 Happy building!
-
-Contributing
-- Bug reports and PRs welcome. Keep changes scoped, unit-testable, and target .NET Framework 4.8 for this repo.
-
-License
-- MIT. See LICENSE file.
-
-Changelog
-- The canonical changelog is in CHANGELOG.md. The repository contains the latest v3.10.1 entry (packaging, playback timing, GIF capture fixes, export UI). For a quick summary of recent work see CHANGELOG.md.
-
-Contact
-- Use GitHub issues on the project repo for feature requests, bugs, or packaging help.

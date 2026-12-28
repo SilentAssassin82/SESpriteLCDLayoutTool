@@ -2,6 +2,16 @@
 
 All notable changes to SE Sprite LCD Layout Tool will be documented in this file.
 
+## v4.6.0.0
+
+### Added
+- **Deterministic headless PB updates** — `--run <script.cs> <simulatedUpdateTicks>` compiles and initializes a Programmable Block script once, then simulates up to 10,000 Update1 ticks while preserving script state. Update1, Update10, Update100, and Once scheduling are honored; structured results include per-update sprite geometry, colors, Echo output, timings, and runtime errors. The MCP companion can expose this for automated script testing.
+- **Optional MCP companion integration** — the headless compile/run, API stub, and layout/rig/animation pipeline capabilities can be used by a separate local MCP server. The MCP server is a separate project, is not required by the app, and is not yet publicly released.
+
+### Fixed
+- **Mod/session-component script handling** — animation compilation now removes stale rig-wiring markers when the source has no rig, avoiding generated references to missing rig members.
+- **Mod sprite object-initializer handling** — code instrumentation no longer mistakes `new MySprite { ... }` object initializers for method declarations, allowing Mod scripts using this syntax to compile and run in the harness.
+
 ## v4.1.0 - 2026-05-01
 
 ### Added
